@@ -5,6 +5,7 @@ use std::process::Stdio;
 use std::{fs, net::UdpSocket, sync::Arc};
 use std::{net::SocketAddr, time::SystemTime};
 
+use axum::http::{HeaderValue, Method, uri};
 use axum::{
     Router,
     extract::{ConnectInfo, DefaultBodyLimit, Multipart, State},
@@ -17,6 +18,7 @@ use tokio::fs::OpenOptions;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::time::{Duration, timeout};
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
 /// Upload dir
 const UPLOAD_DIR: &str = "/tmp";
@@ -41,10 +43,18 @@ pub async fn cli_main() -> std::io::Result<()> {
         out_file: Some(PathBuf::from("Ocr.txt")),
     });
 
+    let allowed = [HeaderValue::from_static("https://n4n5.dev")];
+
+    let cors = CorsLayer::new()
+        .allow_origin(allowed)
+        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
+        .allow_headers(Any);
+
     let app = Router::new()
         .route("/", get(index))
         .route("/ocr", post(ocr))
         .layer(DefaultBodyLimit::max(128 * 1024 * 1024)) // 128Mib
+        .layer(cors)
         .with_state(state);
 
     let addr = format!("0.0.0.0:{PORT}");

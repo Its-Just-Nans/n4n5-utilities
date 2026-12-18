@@ -13,4 +13,5 @@ repository = "https://github.com/Its-Just-Nans/n4n5-utilities"
 [dependencies]
 tokio = { version = "1.54", features = ["rt-multi-thread", "fs", "process", "io-util"] }
 axum = { version = "0.8.9", features = ["multipart"] }
+tower-http = { version = "0.7.1", features = ["cors"] }
 
