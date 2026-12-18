@@ -1,4 +1,5 @@
 //! Server
+use std::io;
 use std::{net::SocketAddr, path::PathBuf};
 use std::{net::UdpSocket, sync::Arc};
 
@@ -9,12 +10,13 @@ use axum::{
     http::{HeaderValue, Method},
     routing::{get, post},
 };
+use tokio::fs::create_dir_all;
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::ocr::ocr;
 
 /// Upload dir
-const UPLOAD_DIR: &str = "/tmp";
+const UPLOAD_DIR: &str = "data";
 /// Port for server
 const PORT: u16 = 8000;
 
@@ -33,8 +35,16 @@ pub(crate) struct AppState {
 pub async fn cli_main() -> std::io::Result<()> {
     let state = Arc::new(AppState {
         upload_dir: PathBuf::from(UPLOAD_DIR),
-        out_file: Some(PathBuf::from("Ocr.txt")),
+        out_file: Some(PathBuf::from("ocr_out.txt")),
     });
+    if !state.upload_dir.exists()
+        && let Err(e) = create_dir_all(&state.upload_dir).await
+    {
+        return Err(io::Error::other(format!(
+            "Cannot create upload directory {}: {e}",
+            state.upload_dir.display()
+        )));
+    }
 
     let allowed = [HeaderValue::from_static("https://n4n5.dev")];
 

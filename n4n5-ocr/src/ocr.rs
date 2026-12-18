@@ -63,7 +63,7 @@ pub(crate) async fn ocr(
     if data.is_empty() {
         return (StatusCode::BAD_REQUEST, "File is empty").into_response();
     }
-    let path = state.upload_dir.join(name);
+    let path = state.upload_dir.join(&name);
 
     println!(
         "{}: receiving {}: {} bytes",
@@ -111,10 +111,22 @@ pub(crate) async fn ocr(
                     return (StatusCode::BAD_REQUEST, "Cannot open output_file").into_response();
                 };
             }
+            let text_path = state.upload_dir.join(format!("{name}.txt"));
+            let Ok(mut file) = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(text_path)
+                .await
+            else {
+                return (StatusCode::BAD_REQUEST, "Cannot open output_file").into_response();
+            };
+            let Ok(()) = file.write_all(text.as_bytes()).await else {
+                return (StatusCode::BAD_REQUEST, "Cannot open output_file").into_response();
+            };
+            let Ok(()) = file.write_all(b"\n").await else {
+                return (StatusCode::BAD_REQUEST, "Cannot open output_file").into_response();
+            };
 
-            if let Err(_err) = tokio::fs::remove_file(path).await {
-                return (StatusCode::BAD_REQUEST, "Cannot remove file").into_response();
-            }
             let content =
                 format!(r#"<textarea style="width: 100%; height: 100vh">{text}</textarea>"#);
             (StatusCode::OK, Html(fill_template(&content))).into_response()
