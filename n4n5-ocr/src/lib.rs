@@ -16,5 +16,6 @@
 #![allow(clippy::multiple_crate_versions)]
 
 pub(crate) mod ocr;
+pub(crate) mod server;
 
-pub use ocr::cli_main;
+pub use server::cli_main;

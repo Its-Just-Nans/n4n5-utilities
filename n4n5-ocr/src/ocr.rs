@@ -1,133 +1,26 @@
 //! Sharing web server
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
-use std::{fs, net::UdpSocket, sync::Arc};
+use std::{fs, sync::Arc};
 use std::{net::SocketAddr, time::SystemTime};
 
-use axum::http::{HeaderValue, Method, uri};
 use axum::{
-    Router,
-    extract::{ConnectInfo, DefaultBodyLimit, Multipart, State},
+    extract::{ConnectInfo, Multipart, State},
     http::StatusCode,
     response::{Html, IntoResponse},
-    routing::{get, post},
 };
 use tokio::fs as tokio_fs;
 use tokio::fs::OpenOptions;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::time::{Duration, timeout};
-use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
-/// Upload dir
-const UPLOAD_DIR: &str = "/tmp";
-/// Port for server
-const PORT: u16 = 8000;
-
-/// Server state
-#[derive(Clone)]
-struct AppState {
-    /// Upload dir
-    upload_dir: PathBuf,
-    /// out file
-    out_file: Option<PathBuf>,
-}
-
-/// main share function
-/// # Errors
-/// Return error if the server fails
-pub async fn cli_main() -> std::io::Result<()> {
-    let state = Arc::new(AppState {
-        upload_dir: PathBuf::from(UPLOAD_DIR),
-        out_file: Some(PathBuf::from("Ocr.txt")),
-    });
-
-    let allowed = [HeaderValue::from_static("https://n4n5.dev")];
-
-    let cors = CorsLayer::new()
-        .allow_origin(allowed)
-        .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
-        .allow_headers(Any);
-
-    let app = Router::new()
-        .route("/", get(index))
-        .route("/ocr", post(ocr))
-        .layer(DefaultBodyLimit::max(128 * 1024 * 1024)) // 128Mib
-        .layer(cors)
-        .with_state(state);
-
-    let addr = format!("0.0.0.0:{PORT}");
-
-    println!("==================================================");
-    println!(" OCR Server");
-    println!("==================================================");
-    println!("Localhost : http://localhost:{PORT}");
-    println!("Loopback  : http://127.0.0.1:{PORT}");
-    println!("LAN       : http://{}:{PORT}", local_ip()?);
-    println!("==================================================");
-
-    let listener = tokio::net::TcpListener::bind(addr).await?;
-
-    axum::serve(
-        listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .await?;
-    Ok(())
-}
-
-/// Get the local ip
-/// # Errors
-/// Return errors if cannot connect
-fn local_ip() -> std::io::Result<String> {
-    let sock = UdpSocket::bind("0.0.0.0:0")?;
-    sock.connect("8.8.8.8:80")?;
-    let ip = sock.local_addr()?.ip().to_string();
-    Ok(ip)
-}
-
-/// INDEX template
-fn fill_template(content: &str) -> String {
-    format!(
-        r#"
-<!DOCTYPE html>
-<html>
-    <head>
-    <meta charset="utf-8">
-    <title>Upload Server</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <style>
-        body {{ font-family: Arial; background:#f3f3f3; margin:40px; }}
-        .container {{ max-width:700px; margin:auto; background:white; padding:20px; border-radius:10px; }}
-        .drop {{ border:3px dashed #888; padding:40px; text-align:center; margin:20px 0; }}
-    </style>
-    </head>
-    <body>
-        <div class="container">
-            <h2>📁 OCR Server - uses HTTP (without S)</h2>
-            <form action="/ocr" method="post" enctype="multipart/form-data">
-                <div class="drop">
-                    <input type="file" name="file" multiple>
-                </div>
-                <button type="submit">Upload</button>
-            </form>
-            {content}
-        </div>
-    </body>
-    </html>
-"#
-    )
-}
-
-/// Show the index
-async fn index() -> Html<String> {
-    Html(fill_template(""))
-}
+use crate::server::{AppState, fill_template};
 
 /// Upload function
 #[allow(clippy::too_many_lines)]
-async fn ocr(
+pub(crate) async fn ocr(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     State(state): State<Arc<AppState>>,
     mut multipart: Multipart,
