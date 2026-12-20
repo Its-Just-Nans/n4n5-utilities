@@ -121,12 +121,12 @@ pub struct MusicExporter {
     pub command: Command,
 
     /// Remove duplicates
-    #[arg(long, action=ArgAction::SetFalse)]
-    pub remove_duplicates: bool,
+    #[arg(long)]
+    pub keep_duplicates: bool,
 
     /// Sort musics
-    #[arg(long, action=ArgAction::SetFalse)]
-    pub sort: bool,
+    #[arg(long)]
+    pub no_sort: bool,
 }
 
 /// Main function for the CLI
@@ -156,8 +156,8 @@ impl MusicExporter {
                 expose_host: false,
             }),
             env_file: env_path,
-            remove_duplicates: true,
-            sort: true,
+            keep_duplicates: false,
+            no_sort: false,
         }
     }
 
@@ -171,13 +171,6 @@ impl MusicExporter {
         let mut items = self.read_from_file()?;
         let musics_from_platforms = self.get_music_from_platforms(download).await?;
         items.extend(musics_from_platforms);
-        // write to file
-        log::info!("Total items: {}", items.len());
-        let items = if self.remove_duplicates {
-            music::unique_music(items)
-        } else {
-            items
-        };
         Ok(items)
     }
 
@@ -190,13 +183,6 @@ impl MusicExporter {
             let new_items = read_music_file(one_file)?;
             items.extend(new_items);
         }
-        // write to file
-        log::info!("Total items: {}", items.len());
-        let items = if self.remove_duplicates {
-            music::unique_music(items)
-        } else {
-            items
-        };
         Ok(items)
     }
 
@@ -223,12 +209,21 @@ impl MusicExporter {
     pub async fn run_main(&self) -> Result<Vec<Music>, MusicExporterError> {
         self.load_env()
             .map_err(|e| MusicExporterError::new_with_source("Failed to load env file", e))?;
-        let mut musics = match &self.command {
+        let musics = match &self.command {
             Command::Merge { paths } => self.merge(paths)?,
             Command::Download(d) => self.get_musics(d).await?,
         };
+        // write to file
+        log::info!("Total items: {}", musics.len());
+        let mut musics = if self.keep_duplicates {
+            musics
+        } else {
+            log::info!("Removing duplicates");
+            music::unique_music(musics)
+        };
         log::info!("Unique items: {}", musics.len());
-        if self.sort {
+        if !self.no_sort {
+            log::info!("Sorting");
             musics.sort();
         }
         self.write_to_file(&musics)?;
@@ -256,6 +251,7 @@ impl MusicExporter {
     /// # Errors
     /// Error if the file cannot be created
     pub fn write_to_file(&self, data: &[Music]) -> Result<(), MusicExporterError> {
+        log::info!("Writing to file {}", self.music_file.display());
         let file = File::create(&self.music_file)?;
         let mut writer = BufWriter::new(file);
         let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");

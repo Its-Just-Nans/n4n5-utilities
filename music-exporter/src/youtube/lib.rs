@@ -16,7 +16,7 @@ use crate::{
 #[derive(Default)]
 pub struct YoutubePlatform {
     /// API key
-    api_key: String,
+    api_key: Option<String>,
 
     /// Authorization token
     authorization: String,
@@ -33,13 +33,17 @@ impl YoutubePlatform {
     /// # Errors
     /// If the request fails
     async fn get_liked_playlist_id(&self) -> Result<String, MusicExporterError> {
+        let mut params = vec![
+            ("part", "snippet,contentDetails,statistics"),
+            ("mine", "true"),
+        ];
+
+        if let Some(api_key) = self.api_key.as_deref() {
+            params.push(("key", api_key));
+        }
         let authorize_url = url::Url::parse_with_params(
             "https://youtube.googleapis.com/youtube/v3/channels",
-            [
-                ("part", "snippet,contentDetails,statistics"),
-                ("mine", "true"),
-                ("key", &self.api_key),
-            ],
+            params,
         )?;
         let resp = Client::new()
             .get(authorize_url)
@@ -139,9 +143,14 @@ impl YoutubePlatform {
         playlist_id: &str,
         page_token: Option<String>,
     ) -> Result<(Vec<Music>, Option<String>), MusicExporterError> {
+        let mut params = vec![("playlistId", playlist_id)];
+
+        if let Some(api_key) = self.api_key.as_deref() {
+            params.push(("key", api_key));
+        }
         let url = url::Url::parse_with_params(
             "https://youtube.googleapis.com/youtube/v3/playlistItems?part=snippet%2CcontentDetails&maxResults=50",
-            [("playlistId", playlist_id), ("key", &self.api_key)],
+            params,
         )?;
         let resp = Client::new()
             .get(url)
@@ -201,10 +210,12 @@ impl Platform for YoutubePlatform {
         let playlist_id = download_opt.youtube_playlist_id.clone();
         let expose_host = download_opt.expose_host;
         Box::pin(async move {
-            let api_key = input_env(
-                "Please enter the youtube developer app API KEY (not needed if oauth)",
-                custom_env!("YOUTUBE_API_KEY"),
-            )?;
+            let api_key = if let Ok(val) = std::env::var(custom_env!("YOUTUBE_API_KEY")) {
+                Some(val)
+            } else {
+                log::warn!("No {} found in env", custom_env!("YOUTUBE_API_KEY"));
+                None
+            };
             let id_client = input_env(
                 "Please enter the youtube developer app 'id_client'",
                 custom_env!("YOUTUBE_ID_CLIENT"),
