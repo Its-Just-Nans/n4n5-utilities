@@ -196,9 +196,10 @@ impl Platform for YoutubePlatform {
         music_exp: &MusicExporter,
     ) -> Pin<Box<dyn Future<Output = Result<Self, MusicExporterError>> + Send>> {
         let playlist_id = music_exp.youtube_playlist_id.clone();
-        Box::pin(async {
+        let expose_host = music_exp.expose_host;
+        Box::pin(async move {
             let api_key = input_env(
-                "Please enter the youtube developer app API KEY",
+                "Please enter the youtube developer app API KEY (not needed if oauth)",
                 custom_env!("YOUTUBE_API_KEY"),
             )?;
             let id_client = input_env(
@@ -217,7 +218,7 @@ impl Platform for YoutubePlatform {
                 scope
             );
             // start the server in a thread
-            let srv = listen_for_code(8000);
+            let srv = listen_for_code(8000, expose_host);
             println!(
                 "Please go to this url to get the authorization token (or hit CTRCL+C): {}",
                 url_oauth

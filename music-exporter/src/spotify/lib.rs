@@ -110,9 +110,10 @@ impl SpotifyPlatform {
 
 impl Platform for SpotifyPlatform {
     fn try_new(
-        _music_exp: &MusicExporter,
+        music_exp: &MusicExporter,
     ) -> Pin<Box<dyn Future<Output = Result<Self, MusicExporterError>> + Send>> {
-        Box::pin(async {
+        let expose_host = music_exp.expose_host;
+        Box::pin(async move {
             let id_client = input_env(
                 "Please enter the spotify developer app 'id_client'",
                 custom_env!("SPOTIFY_ID_CLIENT"),
@@ -134,7 +135,7 @@ impl Platform for SpotifyPlatform {
                 ],
             )?;
             // start the server in a thread
-            let srv = listen_for_code(8000);
+            let srv = listen_for_code(8000, expose_host);
             println!(
                 "Please go to this url to get the authorization token (or hit CTRCL+C): {}",
                 url_oauth

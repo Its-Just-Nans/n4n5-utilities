@@ -80,12 +80,28 @@ impl Service<Request<hyper::body::Incoming>> for OAuthService {
     }
 }
 
+/// Get the local ip
+/// # Errors
+/// May error
+fn get_local_ip() -> std::io::Result<std::net::IpAddr> {
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
+    socket.connect("8.8.8.8:80")?;
+    Ok(socket.local_addr()?.ip())
+}
+
 /// Listen for the authorization code
 /// # Errors
 /// Returns `Err` if the server fails to bind or if the authorization code is not received
-pub async fn listen_for_code(port: u32) -> Result<ReceivedCode, ()> {
-    let bind = format!("127.0.0.1:{}", port);
+pub async fn listen_for_code(port: u32, expose_host: bool) -> Result<ReceivedCode, ()> {
+    let bind = if expose_host {
+        format!("0.0.0.0:{}", port)
+    } else {
+        format!("127.0.0.1:{}", port)
+    };
     log::info!("Listening on: http://{}", bind);
+    if expose_host && let Ok(ip) = get_local_ip() {
+        log::info!("Listening on: http://{}:{}", ip, port);
+    };
     let addr: SocketAddr = match str::parse(&bind) {
         Ok(addr) => addr,
         Err(_) => {

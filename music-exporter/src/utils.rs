@@ -101,6 +101,10 @@ pub struct MusicExporter {
     /// Custom youtube playlist id
     #[arg(long, visible_alias = "ytb-playlist-id")]
     pub youtube_playlist_id: Option<String>,
+
+    /// Expose the host during OAuth
+    #[arg(long, required = false)]
+    pub expose_host: bool,
 }
 
 /// Main function for the CLI
@@ -129,6 +133,7 @@ impl MusicExporter {
             youtube_playlist_id: None,
             remove_duplicates: true,
             sort: true,
+            expose_host: false,
         }
     }
 
@@ -164,7 +169,9 @@ impl MusicExporter {
                 dotenv::from_path(path)?;
             }
             None => {
-                // dotenv::dotenv()?;
+                if let Err(e) = dotenv::dotenv() {
+                    log::warn!("Cannot found the .env: {e}");
+                }
             }
         };
         Ok(())
