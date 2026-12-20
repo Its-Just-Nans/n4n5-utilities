@@ -1,6 +1,6 @@
 //! Utility functions
 
-use clap::{ArgAction, Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::{
     fs::{self, File, OpenOptions},
