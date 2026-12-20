@@ -6,8 +6,10 @@ use std::{future::Future, pin::Pin};
 
 use super::types::{APIResponse, GoogleAccessToken, PlaylistItems};
 use crate::{
-    Music, MusicExporter, Platform, custom_env, errors::MusicExporterError, oauth::listen_for_code,
-    utils::input_env,
+    Music, MusicExporter, Platform, custom_env,
+    errors::MusicExporterError,
+    oauth::listen_for_code,
+    utils::{DownloadOptions, input_env},
 };
 
 /// Youtube platform
@@ -193,10 +195,11 @@ impl YoutubePlatform {
 
 impl Platform for YoutubePlatform {
     fn try_new(
-        music_exp: &MusicExporter,
+        _music_exp: &MusicExporter,
+        download_opt: &DownloadOptions,
     ) -> Pin<Box<dyn Future<Output = Result<Self, MusicExporterError>> + Send>> {
-        let playlist_id = music_exp.youtube_playlist_id.clone();
-        let expose_host = music_exp.expose_host;
+        let playlist_id = download_opt.youtube_playlist_id.clone();
+        let expose_host = download_opt.expose_host;
         Box::pin(async move {
             let api_key = input_env(
                 "Please enter the youtube developer app API KEY (not needed if oauth)",

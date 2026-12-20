@@ -1,6 +1,6 @@
 //! Utility functions
 
-use clap::{ArgAction, Parser, ValueEnum};
+use clap::{ArgAction, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use std::{
     fs::{self, File, OpenOptions},
@@ -19,6 +19,7 @@ pub trait Platform: Send + Sync {
     /// Initialize the platform
     fn try_new(
         args: &MusicExporter,
+        download: &DownloadOptions,
     ) -> Pin<Box<dyn Future<Output = Result<Self, MusicExporterError>> + Send>>
     where
         Self: Sized;
@@ -61,14 +62,43 @@ impl PlatformType {
     async fn try_init(
         &self,
         args: &MusicExporter,
+        download_opt: &DownloadOptions,
     ) -> Result<Box<dyn Platform + Send + Sync>, MusicExporterError> {
         let platform: Box<dyn Platform> = match self {
-            PlatformType::Deezer => Box::new(DeezerPlatform::try_new(args).await?),
-            PlatformType::Spotify => Box::new(SpotifyPlatform::try_new(args).await?),
-            PlatformType::Youtube => Box::new(YoutubePlatform::try_new(args).await?),
+            PlatformType::Deezer => Box::new(DeezerPlatform::try_new(args, download_opt).await?),
+            PlatformType::Spotify => Box::new(SpotifyPlatform::try_new(args, download_opt).await?),
+            PlatformType::Youtube => Box::new(YoutubePlatform::try_new(args, download_opt).await?),
         };
         Ok(platform)
     }
+}
+
+/// Download options
+#[derive(clap::Args, Debug, Clone)]
+pub struct DownloadOptions {
+    /// Target platforms (must provide at least one)
+    #[arg(long = "platform", value_enum, required = true, num_args = 1..)]
+    pub(crate) platforms: Vec<PlatformType>,
+
+    /// Custom youtube playlist id
+    #[arg(long, visible_alias = "ytb-playlist-id")]
+    pub(crate) youtube_playlist_id: Option<String>,
+
+    /// Expose the host during OAuth
+    #[arg(long, required = false)]
+    pub(crate) expose_host: bool,
+}
+
+/// Differents possible commands
+#[derive(Clone, Debug, Subcommand)]
+pub enum Command {
+    /// merge
+    Merge {
+        /// paths to merge
+        paths: Vec<PathBuf>,
+    },
+    /// download
+    Download(DownloadOptions),
 }
 
 /// Music-exporter args
@@ -86,6 +116,10 @@ pub struct MusicExporter {
     #[arg(long, value_name = "MUSIC_FILE", required = true)]
     pub music_file: PathBuf,
 
+    /// command
+    #[command(subcommand)]
+    pub command: Command,
+
     /// Remove duplicates
     #[arg(long, action=ArgAction::SetFalse)]
     pub remove_duplicates: bool,
@@ -93,18 +127,6 @@ pub struct MusicExporter {
     /// Sort musics
     #[arg(long, action=ArgAction::SetFalse)]
     pub sort: bool,
-
-    /// Target platforms (must provide at least one)
-    #[arg(long = "platform", value_enum, required = true, num_args = 1..)]
-    pub platforms: Vec<PlatformType>,
-
-    /// Custom youtube playlist id
-    #[arg(long, visible_alias = "ytb-playlist-id")]
-    pub youtube_playlist_id: Option<String>,
-
-    /// Expose the host during OAuth
-    #[arg(long, required = false)]
-    pub expose_host: bool,
 }
 
 /// Main function for the CLI
@@ -128,32 +150,50 @@ impl MusicExporter {
     ) -> Self {
         Self {
             music_file,
+            command: Command::Download(DownloadOptions {
+                platforms: platforms.to_vec(),
+                youtube_playlist_id: None,
+                expose_host: false,
+            }),
             env_file: env_path,
-            platforms: platforms.to_vec(),
-            youtube_playlist_id: None,
             remove_duplicates: true,
             sort: true,
-            expose_host: false,
         }
     }
 
     /// Get all the musics
     /// # Errors
     /// Fails on request
-    pub async fn get_musics(&self) -> Result<Vec<Music>, MusicExporterError> {
+    pub async fn get_musics(
+        &self,
+        download: &DownloadOptions,
+    ) -> Result<Vec<Music>, MusicExporterError> {
         let mut items = self.read_from_file()?;
-        let musics_from_platforms = self.get_music_from_platforms().await?;
+        let musics_from_platforms = self.get_music_from_platforms(download).await?;
         items.extend(musics_from_platforms);
         // write to file
         log::info!("Total items: {}", items.len());
-        let mut items = if self.remove_duplicates {
+        let items = if self.remove_duplicates {
             music::unique_music(items)
         } else {
             items
         };
-        let items = if self.sort {
-            items.sort();
-            items
+        Ok(items)
+    }
+
+    /// Get all the musics
+    /// # Errors
+    /// Fails on request
+    pub fn merge(&self, files: &[PathBuf]) -> Result<Vec<Music>, MusicExporterError> {
+        let mut items = self.read_from_file()?;
+        for one_file in files {
+            let new_items = read_music_file(one_file)?;
+            items.extend(new_items);
+        }
+        // write to file
+        log::info!("Total items: {}", items.len());
+        let items = if self.remove_duplicates {
+            music::unique_music(items)
         } else {
             items
         };
@@ -183,8 +223,14 @@ impl MusicExporter {
     pub async fn run_main(&self) -> Result<Vec<Music>, MusicExporterError> {
         self.load_env()
             .map_err(|e| MusicExporterError::new_with_source("Failed to load env file", e))?;
-        let musics = self.get_musics().await?;
+        let mut musics = match &self.command {
+            Command::Merge { paths } => self.merge(paths)?,
+            Command::Download(d) => self.get_musics(d).await?,
+        };
         log::info!("Unique items: {}", musics.len());
+        if self.sort {
+            musics.sort();
+        }
         self.write_to_file(&musics)?;
         Ok(musics)
     }
@@ -192,11 +238,14 @@ impl MusicExporter {
     /// Get the list of music from the selected platforms
     /// # Errors
     /// Fails if fail to get lists
-    pub async fn get_music_from_platforms(&self) -> Result<Vec<Music>, MusicExporterError> {
+    pub async fn get_music_from_platforms(
+        &self,
+        download: &DownloadOptions,
+    ) -> Result<Vec<Music>, MusicExporterError> {
         let mut items = vec![];
-        for platform_type in &self.platforms {
+        for platform_type in &download.platforms {
             log::info!("Retrieving music of {}", platform_type);
-            let plateform = platform_type.try_init(self).await?;
+            let plateform = platform_type.try_init(self, download).await?;
             let musics = plateform.get_list().await?;
             items.extend(musics);
         }
@@ -231,10 +280,7 @@ impl MusicExporter {
                 .open(&self.music_file)?;
             file.write_all(b"[]")?;
         }
-        let file = File::open(&self.music_file)?;
-        let reader = BufReader::new(file);
-        let mut de = serde_json::Deserializer::from_reader(reader);
-        let items = serde::de::Deserialize::deserialize(&mut de).unwrap_or(vec![]);
+        let items = read_music_file(&self.music_file)?;
         Ok(items)
     }
 
@@ -276,4 +322,13 @@ pub fn to_base_64(input: &str) -> String {
     let mut output = String::new();
     base64::prelude::BASE64_STANDARD.encode_string(input, &mut output);
     output
+}
+
+/// Read the music file
+fn read_music_file(path: &PathBuf) -> Result<Vec<Music>, MusicExporterError> {
+    let file = File::open(path)?;
+    let reader = BufReader::new(file);
+    let mut de = serde_json::Deserializer::from_reader(reader);
+    let items = serde::de::Deserialize::deserialize(&mut de).unwrap_or(vec![]);
+    Ok(items)
 }

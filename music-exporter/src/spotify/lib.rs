@@ -9,7 +9,7 @@ use crate::{
     Music, MusicExporter, Platform, custom_env,
     errors::MusicExporterError,
     oauth::listen_for_code,
-    utils::{input_env, to_base_64},
+    utils::{DownloadOptions, input_env, to_base_64},
 };
 
 /// Spotify platform
@@ -110,9 +110,10 @@ impl SpotifyPlatform {
 
 impl Platform for SpotifyPlatform {
     fn try_new(
-        music_exp: &MusicExporter,
+        _music_exp: &MusicExporter,
+        download_opt: &DownloadOptions,
     ) -> Pin<Box<dyn Future<Output = Result<Self, MusicExporterError>> + Send>> {
-        let expose_host = music_exp.expose_host;
+        let expose_host = download_opt.expose_host;
         Box::pin(async move {
             let id_client = input_env(
                 "Please enter the spotify developer app 'id_client'",

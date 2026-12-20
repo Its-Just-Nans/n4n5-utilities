@@ -29,7 +29,7 @@
     clippy::missing_panics_doc,
     clippy::cargo
 )]
-#![allow(clippy::multiple_crate_versions)]
+#![allow(clippy::multiple_crate_versions, clippy::missing_errors_doc)]
 
 mod macros;
 pub(crate) mod music;

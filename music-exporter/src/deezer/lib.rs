@@ -6,7 +6,9 @@ use std::{future::Future, pin::Pin};
 
 use super::types::ApiResponse;
 use crate::{
-    Music, MusicExporter, Platform, custom_env, errors::MusicExporterError, utils::input_env,
+    Music, MusicExporter, Platform, custom_env,
+    errors::MusicExporterError,
+    utils::{DownloadOptions, input_env},
 };
 
 /// Deezer platform implementation
@@ -75,6 +77,7 @@ impl DeezerPlatform {
 impl Platform for DeezerPlatform {
     fn try_new(
         _music_exp: &MusicExporter,
+        _download_opt: &DownloadOptions,
     ) -> Pin<Box<dyn Future<Output = Result<Self, MusicExporterError>> + Send>> {
         Box::pin(async {
             let cookie = input_env(

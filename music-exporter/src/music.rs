@@ -1,4 +1,6 @@
 //! Music struct and utility functions
+use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 
 /// Music struct
 #[derive(Debug, Ord, Eq, PartialOrd, serde::Deserialize, serde::Serialize, Clone)]
@@ -34,14 +36,19 @@ impl Music {
     }
 }
 
+impl Hash for Music {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.normalized_title().hash(state);
+        self.normalized_author().hash(state);
+    }
+}
+
 impl PartialEq for Music {
     fn eq(&self, other: &Self) -> bool {
         self.normalized_title() == other.normalized_title()
             && self.normalized_author() == other.normalized_author()
     }
 }
-
-use std::collections::HashSet;
 
 /// Remove duplicates from a vector of Music
 pub fn unique_music(music_vec: Vec<Music>) -> Vec<Music> {
