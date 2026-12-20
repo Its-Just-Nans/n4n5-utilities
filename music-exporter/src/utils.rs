@@ -89,7 +89,7 @@ pub struct DownloadOptions {
     pub(crate) expose_host: bool,
 }
 
-/// Differents possible commands
+/// Possible commands
 #[derive(Clone, Debug, Subcommand)]
 pub enum Command {
     /// merge
