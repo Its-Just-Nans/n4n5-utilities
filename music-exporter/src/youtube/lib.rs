@@ -10,6 +10,7 @@ use crate::{
     errors::MusicExporterError,
     oauth::listen_for_code,
     utils::{DownloadOptions, input_env},
+    youtube::types::YoutubeResponse,
 };
 
 /// Youtube platform
@@ -94,6 +95,14 @@ impl YoutubePlatform {
         Ok(json_response.access_token)
     }
 
+    /// Clean the author
+    fn clean_author(author: &Option<String>) -> String {
+        author
+            .clone()
+            .unwrap_or_else(|| "Unknown".to_string())
+            .replace(" - Topic", "")
+    }
+
     /// Clean the title
     fn clean_title(title: &str) -> String {
         let mut parentheses = None;
@@ -133,6 +142,46 @@ impl YoutubePlatform {
             }
         }
         cleaned_title
+    }
+
+    /// Get video from URL
+    pub(crate) async fn get_video(url: &str) -> Result<Music, MusicExporterError> {
+        let Ok(api_key) = std::env::var(custom_env!("YOUTUBE_API_KEY")) else {
+            return Err(format!("No {} found in env", custom_env!("YOUTUBE_API_KEY")).into());
+        };
+        let video_id = extract_video_id(url).ok_or("Invalid YouTube URL")?;
+
+        let client = reqwest::Client::new();
+
+        let api_resp = client
+            .get("https://www.googleapis.com/youtube/v3/videos")
+            .query(&[
+                ("part", "snippet,statistics"),
+                ("id", &video_id),
+                ("key", &api_key),
+            ])
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<YoutubeResponse>()
+            .await?;
+        let Some(item) = api_resp.items.first() else {
+            return Err("Video not found".into());
+        };
+
+        let music = Music {
+            title: Self::clean_title(&item.snippet.title),
+            author: Self::clean_author(&Some(&item.snippet.channel_title).cloned()),
+            thumbnail: Some(format!(
+                "https://img.youtube.com/vi/{}/default.jpg",
+                item.id
+            )),
+            url: Some(format!("https://www.youtube.com/watch?v={}", item.id)),
+            date: Some(item.snippet.published_at.clone()),
+            album: None,
+        };
+
+        Ok(music)
     }
 
     /// Get the playlist items
@@ -175,12 +224,7 @@ impl YoutubePlatform {
             .items
             .iter()
             .map(|item| {
-                let author = item
-                    .snippet
-                    .video_owner_channel_title
-                    .clone()
-                    .unwrap_or_else(|| "Unknown".to_string())
-                    .replace(" - Topic", "");
+                let author = Self::clean_author(&item.snippet.video_owner_channel_title);
                 Music {
                     title: Self::clean_title(&item.snippet.title),
                     author,
@@ -278,6 +322,30 @@ impl Platform for YoutubePlatform {
             }
             Ok(items)
         })
+    }
+}
+
+/// Extract video
+fn extract_video_id(input: &str) -> Option<String> {
+    let url = url::Url::parse(input).ok()?;
+
+    match url.host_str()? {
+        "youtu.be" => url.path_segments()?.next().map(String::from),
+        "www.youtube.com" | "youtube.com" | "m.youtube.com" => {
+            if url.path() == "/watch" {
+                url.query_pairs()
+                    .find(|(key, _)| key == "v")
+                    .map(|(_, value)| value.into_owned())
+            } else {
+                url.path_segments()?.nth(1).map(String::from).filter(|_id| {
+                    matches!(
+                        url.path_segments().and_then(|mut s| s.next()),
+                        Some("shorts" | "embed" | "live")
+                    )
+                })
+            }
+        }
+        _ => None,
     }
 }
 

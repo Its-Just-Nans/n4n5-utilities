@@ -99,6 +99,11 @@ pub enum Command {
     },
     /// download
     Download(DownloadOptions),
+    /// add
+    Add {
+        /// url to add
+        url: String,
+    },
 }
 
 /// Music-exporter args
@@ -115,6 +120,10 @@ pub struct MusicExporter {
     /// Path to the music file
     #[arg(long, value_name = "MUSIC_FILE", required = true)]
     pub music_file: PathBuf,
+
+    /// Minify
+    #[arg(long)]
+    pub minify: bool,
 
     /// command
     #[command(subcommand)]
@@ -158,6 +167,7 @@ impl MusicExporter {
             env_file: env_path,
             keep_duplicates: false,
             no_sort: false,
+            minify: true,
         }
     }
 
@@ -203,6 +213,18 @@ impl MusicExporter {
         Ok(())
     }
 
+    /// Get music from URL
+    async fn get_from_url(&self, url: &str) -> Result<Vec<Music>, MusicExporterError> {
+        let is_youtube = url.contains("youtube") || url.contains("youtu.be");
+        if !is_youtube {
+            return Err("Cannot get the url - unkown service".into());
+        }
+        let music = YoutubePlatform::get_video(url).await?;
+        let mut items = self.read_from_file()?;
+        items.push(music);
+        Ok(items)
+    }
+
     /// Run main
     /// # Errors
     /// Fails if something happens
@@ -212,6 +234,7 @@ impl MusicExporter {
         let musics = match &self.command {
             Command::Merge { paths } => self.merge(paths)?,
             Command::Download(d) => self.get_musics(d).await?,
+            Command::Add { url } => self.get_from_url(url).await?,
         };
         // write to file
         log::info!("Total items: {}", musics.len());
@@ -254,9 +277,14 @@ impl MusicExporter {
         log::info!("Writing to file {}", self.music_file.display());
         let file = File::create(&self.music_file)?;
         let mut writer = BufWriter::new(file);
-        let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
-        let mut ser = serde_json::Serializer::with_formatter(&mut writer, formatter);
-        data.serialize(&mut ser)?;
+        if self.minify {
+            let mut ser = serde_json::Serializer::new(&mut writer);
+            data.serialize(&mut ser)?;
+        } else {
+            let formatter = serde_json::ser::PrettyFormatter::with_indent(b"    ");
+            let mut ser = serde_json::Serializer::with_formatter(&mut writer, formatter);
+            data.serialize(&mut ser)?;
+        }
         writer.flush()?;
         Ok(())
     }

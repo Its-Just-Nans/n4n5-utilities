@@ -1,5 +1,7 @@
 //! YouTube API types
 
+#![allow(clippy::missing_docs_in_private_items)]
+
 /// Youtube Related Playlists
 #[derive(Debug, serde::Deserialize)]
 pub struct RelatedPlaylists {
@@ -83,4 +85,24 @@ pub struct PlaylistItems {
     pub next_page_token: Option<String>,
     /// Items
     pub items: Vec<PlaylistItem>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct YoutubeResponse {
+    pub items: Vec<Video>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct Video {
+    pub id: String,
+    pub snippet: Snippet,
+}
+
+#[derive(Debug, serde::Deserialize)]
+pub struct Snippet {
+    pub title: String,
+    #[serde(rename = "channelTitle")]
+    pub channel_title: String,
+    #[serde(rename = "publishedAt")]
+    pub published_at: String,
 }
